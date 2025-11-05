@@ -1,0 +1,1593 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>地域コミュニティマップ</title>
+    
+    <!-- Tailwind CSSとLeaflet.js（地図ライブラリ）を読み込みます -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="" />
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+
+    <style>
+        /* アプリ全体のフォントを設定 */
+        body {
+            font-family: 'Inter', sans-serif;
+        }
+        /* 地図が画面全体に表示されるように設定 */
+        #map {
+            height: calc(100vh - 128px); /* ヘッダーとフッターの高さを引いた分 */
+            width: 100%;
+        }
+        /* Leafletのポップアップの見た目を調整 */
+        .leaflet-popup-content-wrapper {
+            border-radius: 12px;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.15);
+        }
+        .leaflet-popup-content {
+            margin: 15px;
+            font-size: 14px;
+            line-height: 1.6;
+            width: 280px !important;
+        }
+        .leaflet-popup-content h3 {
+            font-weight: 600;
+            font-size: 16px;
+            margin-bottom: 4px; /* H3と口コミ本文の間を少し詰める */
+            color: #333;
+        }
+        .comment-section {
+            max-height: 100px;
+            overflow-y: auto;
+            margin-top: 10px;
+            padding-right: 5px;
+        }
+        /* Leafletのマップパネルよりモーダルが手前に来るようにz-indexを調整 */
+        #reviewModal, #accountModal, #paymentModal, #tokenModal, #notificationModal, #qaModal, #askQuestionModal, #feedModal, #regionalEventModal {
+            z-index: 1000;
+        }
+        /* 店舗情報の<details>タグのスタイル */
+        .store-details {
+            margin-top: 12px;
+            border-top: 1px solid #eee;
+            padding-top: 10px;
+        }
+        .store-details summary {
+            cursor: pointer;
+            font-weight: 500;
+            color: #3B82F6; /* 青色 */
+            list-style: none; /* 三角マークを消す */
+            display: inline-block;
+            padding: 4px 8px;
+            border-radius: 6px;
+            background-color: #EFF6FF; /* 薄い青 */
+        }
+        .store-details summary:hover {
+            background-color: #DBEAFE;
+        }
+        .store-details[open] summary {
+             margin-bottom: 8px;
+        }
+        .store-details summary::before {
+            content: '▶ '; /* 展開前 */
+            font-size: 0.8em;
+        }
+        .store-details[open] summary::before {
+            content: '▼ '; /* 展開後 */
+        }
+        .store-details-content {
+            text-sm: space-y-1;
+            padding: 8px;
+            background: #f9f9f9;
+            border-radius: 6px;
+        }
+        .store-details-content p {
+            margin-bottom: 4px;
+        }
+
+        /* 返信コメントのスタイル */
+        .reply-comment {
+            margin-left: 20px;
+            margin-top: 8px;
+            padding-left: 10px;
+            border-left: 2px solid #e5e7eb; /* 薄いグレーの線 */
+        }
+        /* 返信入力フォームのスタイル */
+        .reply-form {
+            margin-left: 20px;
+            margin-top: 8px;
+        }
+        /* 通知アイコンのホバー */
+        #notificationIcon:hover svg {
+            color: #3B82F6; /* 青色 */
+        }
+        /* Q&Aモーダルのタブ */
+        .qa-tab {
+            @apply px-4 py-2 font-medium text-gray-500 rounded-t-lg cursor-pointer;
+        }
+        .qa-tab.active {
+            @apply text-blue-600 border-b-2 border-blue-600;
+        }
+        /* Q&Aモーダルのコンテンツ */
+        .qa-content {
+            @apply hidden p-4;
+        }
+        .qa-content.active {
+            @apply block;
+        }
+    </style>
+</head>
+<body class="bg-gray-100 flex flex-col h-screen">
+
+    <!-- トップヘッダー -->
+    <header class="bg-white shadow-md p-4 flex justify-between items-center h-16 w-full z-10">
+        <!-- プロフィールアイコン -->
+        <div id="profileIcon" class="w-10 h-10 bg-pink-200 rounded-full flex items-center justify-center cursor-pointer hover:bg-pink-300 transition">
+            <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6 text-pink-500" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" />
+            </svg>
+        </div>
+        <h1 class="text-xl font-bold text-gray-700">コミュニティマップ</h1>
+        <!-- 通知アイコン (運営から) -->
+        <div id="notificationIcon" class="w-10 h-10 flex items-center justify-center cursor-pointer rounded-full transition">
+            <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6 text-gray-500 transition" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6 6 0 10-12 0v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9" />
+            </svg>
+        </div>
+    </header>
+
+    <!-- 地図表示エリア -->
+    <main class="flex-grow">
+        <div id="map"></div>
+    </main>
+
+    <!-- ボトムナビゲーション -->
+    <footer class="bg-white shadow-t-md p-2 flex justify-around items-center h-16 w-full z-10 border-t">
+        <button id="feedButton" class="flex flex-col items-center text-gray-500 hover:text-blue-500">
+            <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 20H5a2 2 0 01-2-2V6a2 2 0 012-2h10a2 2 0 012 2v1m2 13a2 2 0 01-2-2V7m2 13a2 2 0 002-2V9a2 2 0 00-2-2h-2m-4-3H9M7 16h6M7 12h6m-1-5h.01"/></svg>
+            <span class="text-xs">フィード</span>
+        </button>
+        <!-- ▼▼▼ 変更箇所：地域イベントおしらせボタンにID付与 ▼▼▼ -->
+        <button id="regionalEventButton" class="flex flex-col items-center text-gray-500 hover:text-blue-500">
+        <!-- ▲▲▲ 変更完了 ▲▲▲ -->
+            <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5.882V19.24a1.76 1.76 0 01-3.417.592l-2.147-6.15M18 13a3 3 0 100-6M5.436 13.683A4.001 4.001 0 017 6h1.832c4.1 0 7.625-1.875 9.168-4.724l-3.417-.592a2.035 2.035 0 00-2.147 6.15M9 12a3 3 0 100 6h3l3 3V9h-3a3 3 0 00-3 3z"/></svg>
+            <span class="text-xs">おしらせ</span>
+        </button>
+        <button class="flex flex-col items-center text-blue-500 font-semibold">
+            <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="currentColor" viewBox="0 0 24 24" stroke="white" stroke-width="1"><path stroke-linecap="round" stroke-linejoin="round" d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z"/><path stroke-linecap="round" stroke-linejoin="round" d="M15 11a3 3 0 11-6 0 3 3 0 016 0z"/></svg>
+            <span class="text-xs">マップ</span>
+        </button>
+        <button id="postReviewButton" class="flex flex-col items-center text-gray-500 hover:text-blue-500">
+            <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"/></svg>
+            <span class="text-xs">投稿</span>
+        </button>
+        <button id="qaButton" class="flex flex-col items-center text-gray-500 hover:text-blue-500">
+            <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z"/></svg>
+            <span class="text-xs">Q&A</span>
+        </button>
+    </footer>
+
+    <!-- 口コミ投稿モーダル -->
+    <div id="reviewModal" class="hidden fixed inset-0 bg-gray-600 bg-opacity-50 overflow-y-auto h-full w-full">
+        <div class="relative top-20 mx-auto p-5 border w-96 shadow-lg rounded-md bg-white">
+            <div class="mt-3 text-center">
+                <h3 class="text-lg leading-6 font-medium text-gray-900">新しい口コミを投稿</h3>
+                <div class="mt-2 px-7 py-3">
+                    <form id="reviewForm">
+                        <input id="formLat" type="hidden">
+                        <input id="formLng" type="hidden">
+                        <div class="mb-3 text-left">
+                            <label class="block text-sm font-medium text-gray-700">投稿者</label>
+                            <p id="reviewUsernameDisplay" class="mt-1 px-3 py-2 text-gray-500 bg-gray-100 border rounded-lg w-full"></p>
+                        </div>
+                        <input id="reviewTitle" class="mb-3 mt-2 px-3 py-2 text-gray-700 border rounded-lg w-full focus:outline-none" type="text" placeholder="タイトル" required>
+                        <textarea id="reviewText" class="mb-3 px-3 py-2 text-gray-700 border rounded-lg w-full h-24 focus:outline-none" placeholder="ここに口コミを書いてください..." required></textarea>
+                        <select id="reviewCategory" class="mb-3 px-3 py-2 text-gray-700 border rounded-lg w-full focus:outline-none">
+                            <option value="food">グルメ 🍴</option>
+                            <option value="heart">お気に入り ❤️</option>
+                            <option value="smile">楽しい 😄</option>
+                            <option value="culture">文化 🏛️</option>
+                            <option value="scenery">景色 🏞️</option>
+                        </select>
+                        
+                        <!-- 店舗情報入力欄 -->
+                        <hr class="my-4">
+                        <p class="text-sm font-medium text-gray-700 text-left mb-2">店舗・場所の情報 (任意)</p>
+                        <input id="storeName" class="mb-3 mt-1 px-3 py-2 text-gray-700 border rounded-lg w-full focus:outline-none" type="text" placeholder="店舗・場所の名前">
+                        <input id="storeAddress" class="mb-3 px-3 py-2 text-gray-700 border rounded-lg w-full focus:outline-none" type="text" placeholder="住所">
+                        <input id="storeHours" class="mb-3 px-3 py-2 text-gray-700 border rounded-lg w-full focus:outline-none" type="text" placeholder="営業時間 (例: 9:00-18:00)">
+                        <input id="storePhone" class="mb-3 px-3 py-2 text-gray-700 border rounded-lg w-full focus:outline-none" type="tel" placeholder="電話番号">
+                        <input id="storeUrl" class="mb-3 px-3 py-2 text-gray-700 border rounded-lg w-full focus:outline-none" type="url" placeholder="ウェブサイトURL (例: https://...)">
+                    </form>
+                </div>
+                <div class="items-center px-4 py-3">
+                    <button id="submitReview" class="px-4 py-2 bg-blue-500 text-white text-base font-medium rounded-md w-full shadow-sm hover:bg-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-300">
+                        投稿する
+                    </button>
+                    <button id="cancelReview" class="mt-2 px-4 py-2 bg-gray-200 text-gray-800 text-base font-medium rounded-md w-full shadow-sm hover:bg-gray-300 focus:outline-none focus:ring-2 focus:ring-gray-300">
+                        キャンセル
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- アカウント情報モーダル -->
+    <div id="accountModal" class="hidden fixed inset-0 bg-gray-600 bg-opacity-50 overflow-y-auto h-full w-full">
+        <div class="relative top-20 mx-auto p-5 border w-96 shadow-lg rounded-md bg-white">
+            <div class="mt-3">
+                <div class="mx-auto flex items-center justify-center h-24 w-24 rounded-full bg-pink-200 mb-4">
+                     <svg xmlns="http://www.w3.org/2000/svg" class="h-12 w-12 text-pink-500" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" />
+                     </svg>
+                </div>
+                <h3 class="text-lg leading-6 font-medium text-gray-900 text-center">アカウント編集</h3>
+                <div class="mt-4 px-7 py-3">
+                    <label class="block text-sm font-medium text-gray-700 text-left">ユーザー名</label>
+                    <input type="text" id="accountUsername" class="mt-1 px-3 py-2 text-gray-700 border rounded-lg w-full focus:outline-none focus:ring-2 focus:ring-pink-300">
+                    
+                    <label class="block text-sm font-medium text-gray-700 text-left mt-4">メールアドレス</label>
+                    <input type="email" id="accountEmail" class="mt-1 px-3 py-2 text-gray-700 border rounded-lg w-full focus:outline-none focus:ring-2 focus:ring-pink-300">
+
+                    <label class="block text-sm font-medium text-gray-700 text-left mt-4">あなたのタイプ</label>
+                    <div class="mt-2 flex gap-4">
+                        <label class="inline-flex items-center">
+                            <input type="radio" class="form-radio" name="accountUserType" value="地域住民">
+                            <span class="ml-2">地域住民</span>
+                        </label>
+                        <label class="inline-flex items-center">
+                            <input type="radio" class="form-radio" name="accountUserType" value="観光客">
+                            <span class="ml-2">観光客</span>
+                        </label>
+                    </div>
+
+                    <!-- デジタル住民トークン表示エリア -->
+                    <div id="tokenDisplaySection" class="hidden mt-6">
+                        <label class="block text-sm font-medium text-gray-700 text-left">デジタル住民トークン</label>
+                        <div class="mt-2 p-4 border-2 border-dashed border-gray-300 rounded-lg bg-gray-50">
+                            <img src="https://placehold.co/300x150/EBF8FF/3B82F6?text=Digital+Resident+Token" alt="デジタル住民トークン" class="rounded-md w-full object-cover" onerror="this.onerror=null; this.src='https://placehold.co/300x150/EBF8FF/3B82F6?text=Token+Image';">
+                            <p class="text-xs text-gray-500 mt-2">Token ID: #12345ABC</p>
+                        </div>
+                    </div>
+                </div>
+                <div class="items-center px-4 py-3 flex gap-2">
+                    <button id="saveAccount" class="px-4 py-2 bg-pink-500 text-white text-base font-medium rounded-md w-full shadow-sm hover:bg-pink-600 focus:outline-none focus:ring-2 focus:ring-pink-300">
+                        保存
+                    </button>
+                    <button id="cancelAccount" class="px-4 py-2 bg-gray-200 text-gray-800 text-base font-medium rounded-md w-full shadow-sm hover:bg-gray-300 focus:outline-none focus:ring-2 focus:ring-gray-300">
+                        キャンセル
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ふるさと納税モーダル -->
+    <div id="paymentModal" class="hidden fixed inset-0 bg-gray-600 bg-opacity-50 overflow-y-auto h-full w-full">
+        <div class="relative top-20 mx-auto p-5 border w-96 shadow-lg rounded-md bg-white">
+            <div class="mt-3 text-center">
+                <div class="mx-auto flex items-center justify-center h-16 w-16 rounded-full bg-blue-100 mb-4">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="h-10 w-10 text-blue-500" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 9v8m-5 0V9m-5 0v8m-5-8h15.75M5 7v10.5M5 7c0-1.105 1.12-2 2.5-2s2.5.895 2.5 2c0 1.105-1.12 2-2.5 2S5 8.105 5 7zM17 7c0-1.105 1.12-2 2.5-2s2.5.895 2.5 2c0 1.105-1.12 2-2.5 2s-2.5-.895-2.5-2z" />
+                    </svg>
+                </div>
+                <h3 class="text-lg leading-6 font-medium text-gray-900">デジタル住民票（ふるさと納税）</h3>
+                <div class="mt-2 px-7 py-3">
+                    <p class="text-sm text-gray-600">
+                        「地域住民」の限定口コミをすべて閲覧するには、「デジタル住民票」の取得が必要です。
+                        寄付額を選択してください。
+                    </p>
+                    
+                    <!-- 寄付額選択 -->
+                    <div class="my-4 space-y-3">
+                        <label class="flex items-center justify-between p-3 border rounded-lg cursor-pointer hover:bg-gray-50 has-[:checked]:bg-blue-50 has-[:checked]:border-blue-400">
+                            <div>
+                                <span class="font-medium">応援プラン</span>
+                                <span class="text-lg font-bold text-blue-600 ml-4">1,000円</span>
+                            </div>
+                            <input type="radio" name="paymentOption" value="1000" class="form-radio h-4 w-4 text-blue-600" checked>
+                        </label>
+                        <label class="flex items-center justify-between p-3 border rounded-lg cursor-pointer hover:bg-gray-50 has-[:checked]:bg-blue-50 has-[:checked]:border-blue-400">
+                            <div>
+                                <span class="font-medium">標準プラン</span>
+                                <span class="text-lg font-bold text-blue-600 ml-4">3,000円</span>
+                            </div>
+                            <input type="radio" name="paymentOption" value="3000" class="form-radio h-4 w-4 text-blue-600">
+                        </label>
+                        <label class="flex items-center justify-between p-3 border rounded-lg cursor-pointer hover:bg-gray-50 has-[:checked]:bg-blue-50 has-[:checked]:border-blue-400">
+                            <div>
+                                <span class="font-medium">特別応援プラン</span>
+                                <span class="text-lg font-bold text-blue-600 ml-4">5,000円</span>
+                            </div>
+                            <input type="radio" name="paymentOption" value="5000" class="form-radio h-4 w-4 text-blue-600">
+                        </label>
+                    </div>
+                    
+                    <ul class="text-sm text-left list-disc list-inside text-gray-600">
+                        <li>地域住民のおすすめスポットが見放題</li>
+                        <li>デジタル住民トークン（NFT）を発行</li>
+                        <li>地域の活動を応援できます</li>
+                    </ul>
+                </div>
+                <div class="items-center px-4 py-3 flex flex-col gap-2">
+                    <button id="confirmPayment" class="px-4 py-2 bg-blue-500 text-white text-base font-medium rounded-md w-full shadow-sm hover:bg-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-300">
+                        選択した額で応援する
+                    </button>
+                    <button id="cancelPayment" class="px-4 py-2 bg-gray-200 text-gray-800 text-base font-medium rounded-md w-full shadow-sm hover:bg-gray-300 focus:outline-none focus:ring-2 focus:ring-gray-300">
+                        閉じる
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+    
+    <!-- デジタル住民トークン発行モーダル -->
+    <div id="tokenModal" class="hidden fixed inset-0 bg-gray-600 bg-opacity-50 overflow-y-auto h-full w-full">
+        <div class="relative top-20 mx-auto p-5 border w-96 shadow-lg rounded-md bg-white">
+            <div class="mt-3 text-center">
+                <div class="mx-auto flex items-center justify-center h-16 w-16 rounded-full bg-green-100 mb-4">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="h-10 w-10 text-green-500" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
+                    </svg>
+                </div>
+                <h3 class="text-lg leading-6 font-medium text-gray-900">ありがとうございます！</h3>
+                <div class="mt-2 px-7 py-3">
+                    <p class="text-sm text-gray-600">
+                        ご支援に感謝いたします。<br>「デジタル住民トークン」が発行されました。
+                    </p>
+                    <div class="my-4 p-4 border-2 border-dashed border-gray-300 rounded-lg bg-gray-50">
+                        <img src="https://placehold.co/300x150/EBF8FF/3B82F6?text=Digital+Resident+Token" alt="デジタル住民トークン" class="rounded-md w-full object-cover" onerror="this.onerror=null; this.src='https://placehold.co/300x150/EBF8FF/3B82F6?text=Token+Image';">
+                        <p class="text-xs text-gray-500 mt-2">Token ID: #12345ABC</p>
+                    </div>
+                    <p class="text-sm text-gray-600">
+                        これで地域住民のすべての口コミが閲覧できます。
+                    </p>
+                </div>
+                <div class="items-center px-4 py-3">
+                    <button id="closeTokenModal" class="px-4 py-2 bg-green-500 text-white text-base font-medium rounded-md w-full shadow-sm hover:bg-green-600 focus:outline-none focus:ring-2 focus:ring-green-300">
+                        マップに戻る
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- 運営からのお知らせモーダル (ヘッダーのベル) -->
+    <div id="notificationModal" class="hidden fixed inset-0 bg-gray-600 bg-opacity-50 overflow-y-auto h-full w-full">
+        <div class="relative top-20 mx-auto p-5 border w-96 shadow-lg rounded-md bg-white">
+            <div class="mt-3">
+                <div class="flex justify-between items-center mb-4 px-7">
+                     <h3 class="text-lg leading-6 font-medium text-gray-900">運営からのお知らせ</h3>
+                     <div class="flex items-center justify-center h-12 w-12 rounded-full bg-blue-100">
+                        <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6 text-blue-500" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                           <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6 6 0 10-12 0v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9" />
+                        </svg>
+                    </div>
+                </div>
+
+                <div class="mt-2 px-7 py-3 space-y-4 max-h-80 overflow-y-auto">
+                    <!-- お知らせ 1 -->
+                    <div class="p-3 bg-gray-50 rounded-lg border border-gray-200">
+                        <p class="text-sm font-semibold text-gray-800">新機能：Q&A機能を追加！</p>
+                        <p class="text-xs text-gray-600 mt-1">
+                            フッターの「Q&A」ボタンから、アプリの使い方や特定の場所について質問・回答できるようになりました。
+                        </p>
+                        <p class="text-xs text-gray-400 text-right mt-2">2025/11/05</p>
+                    </div>
+                    <!-- お知らせ 2 -->
+                    <div class="p-3 bg-gray-50 rounded-lg border border-gray-200">
+                        <p class="text-sm font-semibold text-gray-800">新機能：リアクションを追加！</p>
+                        <p class="text-xs text-gray-600 mt-1">
+                            口コミへのリアクションに「😄（スマイル）」と「😲（びっくり）」が追加されました！
+                        </p>
+                        <p class="text-xs text-gray-400 text-right mt-2">2025/11/04</p>
+                    </div>
+                    <!-- お知らせ 3 -->
+                    <div class="p-3 bg-gray-50 rounded-lg border border-gray-200">
+                        <p class="text-sm font-semibold text-gray-800">メンテナンスのお知らせ</p>
+                        <p class="text-xs text-gray-600 mt-1">
+                            今週金曜日の深夜2:00〜4:00の間、サーバーメンテナンスを行います。
+                        </p>
+                        <p class="text-xs text-gray-400 text-right mt-2">2025/11/03</p>
+                    </div>
+                </div>
+
+                <div class="items-center px-4 py-3">
+                    <button id="closeNotificationModal" class="px-4 py-2 bg-gray-200 text-gray-800 text-base font-medium rounded-md w-full shadow-sm hover:bg-gray-300 focus:outline-none focus:ring-2 focus:ring-gray-300">
+                        閉じる
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ▼▼▼ 追加：地域イベントのお知らせモーダル (フッターのメガホン) ▼▼▼ -->
+    <div id="regionalEventModal" class="hidden fixed inset-0 bg-gray-600 bg-opacity-50 overflow-y-auto h-full w-full">
+        <div class="relative top-20 mx-auto p-5 border w-96 shadow-lg rounded-md bg-white">
+            <div class="mt-3">
+                <div class="flex justify-between items-center mb-4 px-7">
+                     <h3 class="text-lg leading-6 font-medium text-gray-900">地域イベントのお知らせ</h3>
+                     <div class="flex items-center justify-center h-12 w-12 rounded-full bg-green-100">
+                        <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6 text-green-500" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5.882V19.24a1.76 1.76 0 01-3.417.592l-2.147-6.15M18 13a3 3 0 100-6M5.436 13.683A4.001 4.001 0 017 6h1.832c4.1 0 7.625-1.875 9.168-4.724l-3.417-.592a2.035 2.035 0 00-2.147 6.15M9 12a3 3 0 100 6h3l3 3V9h-3a3 3 0 00-3 3z"/></svg>
+                    </div>
+                </div>
+
+                <div class="mt-2 px-7 py-3 space-y-4 max-h-80 overflow-y-auto">
+                    <!-- イベント 1 -->
+                    <div class="p-3 bg-gray-50 rounded-lg border border-gray-200">
+                        <p class="text-sm font-semibold text-green-800">今週末：鳥取しゃんしゃん祭 開催！</p>
+                        <p class="text-xs text-gray-600 mt-1">
+                            鳥取市最大のイベント、しゃんしゃん祭が開催されます。駅前通りで華麗な傘踊りをご覧ください。
+                        </p>
+                        <p class="text-xs text-gray-400 text-right mt-2">2025/11/10 (月) - 11/11 (火)</p>
+                    </div>
+                    <!-- イベント 2 -->
+                    <div class="p-3 bg-gray-50 rounded-lg border border-gray-200">
+                        <p class="text-sm font-semibold text-green-800">若桜街道 週末マルシェ</p>
+                        <p class="text-xs text-gray-600 mt-1">
+                            地元の新鮮野菜や手作り雑貨が並びます。美味しいコーヒーショップも出店！
+                        </p>
+                        <p class="text-xs text-gray-400 text-right mt-2">2025/11/08 (土) 10:00~15:00</p>
+                    </div>
+                    <!-- イベント 3 -->
+                    <div class="p-3 bg-gray-50 rounded-lg border border-gray-200">
+                        <p class="text-sm font-semibold text-green-800">〇〇公園 イルミネーション点灯式</p>
+                        <p class="text-xs text-gray-600 mt-1">
+                            冬の風物詩、イルミネーションが始まります。点灯式にはゲストも登場予定です。
+                        </p>
+                        <p class="text-xs text-gray-400 text-right mt-2">2025/11/07 (金) 18:00~</p>
+                    </div>
+                </div>
+
+                <div class="items-center px-4 py-3">
+                    <button id="closeRegionalEventModal" class="px-4 py-2 bg-gray-200 text-gray-800 text-base font-medium rounded-md w-full shadow-sm hover:bg-gray-300 focus:outline-none focus:ring-2 focus:ring-gray-300">
+                        閉じる
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+    <!-- ▲▲▲ 追加完了 ▲▲▲ -->
+
+
+    <!-- Q&Aモーダル -->
+    <div id="qaModal" class="hidden fixed inset-0 bg-gray-600 bg-opacity-50 overflow-y-auto h-full w-full">
+        <div class="relative top-10 mx-auto p-5 border w-full max-w-md shadow-lg rounded-md bg-white">
+            <div class="mt-3">
+                <h3 class="text-xl leading-6 font-medium text-gray-900 text-center mb-4">Q&A</h3>
+                
+                <!-- タブ切り替え -->
+                <div class="border-b border-gray-200">
+                    <nav class="flex justify-around -mb-px">
+                        <button class="qa-tab active" data-tab="app-qa">アプリの使い方</button>
+                        <button class="qa-tab" data-tab="location-qa">場所のQ&A</button>
+                    </nav>
+                </div>
+
+                <!-- Q&Aコンテンツ -->
+                <div class="mt-4 max-h-[60vh] overflow-y-auto">
+                    <!-- アプリの使い方 Q&A -->
+                    <div id="app-qa-content" class="qa-content active space-y-4">
+                        <button id="askAppQuestionBtn" class="w-full px-4 py-2 bg-blue-500 text-white text-sm font-medium rounded-md shadow-sm hover:bg-blue-600">
+                            アプリの使い方について質問する
+                        </button>
+                        <div id="appQaList" class="space-y-3">
+                            <!-- Q&Aはここに動的に挿入されます -->
+                        </div>
+                    </div>
+                    
+                    <!-- 場所の Q&A -->
+                    <div id="location-qa-content" class="qa-content space-y-4">
+                        <p class="text-sm text-gray-600 text-center">
+                            特定の場所に関するQ&Aは、マップ上のピンをクリックし、ポップアップ内の「この場所について質問する」ボタンから投稿・閲覧できます。
+                        </p>
+                        <div id="locationQaList" class="space-y-3">
+                            <!-- 場所のQ&Aサマリーがここに挿入されます -->
+                        </div>
+                    </div>
+                </div>
+                
+                <div class="items-center px-4 py-3 mt-4">
+                    <button id="closeQaModal" class="px-4 py-2 bg-gray-200 text-gray-800 text-base font-medium rounded-md w-full shadow-sm hover:bg-gray-300">
+                        閉じる
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- 質問投稿モーダル -->
+    <div id="askQuestionModal" class="hidden fixed inset-0 bg-gray-600 bg-opacity-50 overflow-y-auto h-full w-full">
+        <div class="relative top-20 mx-auto p-5 border w-96 shadow-lg rounded-md bg-white">
+            <div class="mt-3 text-center">
+                <h3 class="text-lg leading-6 font-medium text-gray-900">質問を投稿する</h3>
+                <p id="questionModalTitle" class="text-sm text-gray-500 mt-1"></p>
+                <div class="mt-2 px-7 py-3">
+                    <form id="questionForm">
+                        <input id="questionReviewId" type="hidden">
+                        <input id="questionType" type="hidden">
+                        
+                        <textarea id="questionText" class="mb-3 px-3 py-2 text-gray-700 border rounded-lg w-full h-24 focus:outline-none" placeholder="質問内容を入力してください..." required></textarea>
+                    </form>
+                </div>
+                <div class="items-center px-4 py-3">
+                    <button id="submitQuestion" class="px-4 py-2 bg-blue-500 text-white text-base font-medium rounded-md w-full shadow-sm hover:bg-blue-600">
+                        質問する
+                    </button>
+                    <button id="cancelQuestion" class="mt-2 px-4 py-2 bg-gray-200 text-gray-800 text-base font-medium rounded-md w-full shadow-sm hover:bg-gray-300">
+                        キャンセル
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- フィードバックモーダル -->
+    <div id="feedModal" class="hidden fixed inset-0 bg-gray-600 bg-opacity-50 overflow-y-auto h-full w-full">
+        <div class="relative top-20 mx-auto p-5 border w-96 shadow-lg rounded-md bg-white">
+            <div class="mt-3 text-center">
+                <h3 class="text-lg leading-6 font-medium text-gray-900">フィードバックを送信</h3>
+                <div class="mt-2 px-7 py-3">
+                    <form id="feedForm">
+                        <div class="mb-4 text-left">
+                            <label class="block text-sm font-medium text-gray-700">カテゴリ</label>
+                            <select id="feedCategory" class="mt-1 px-3 py-2 text-gray-700 border rounded-lg w-full focus:outline-none">
+                                <option value="bug">不具合の報告</option>
+                                <option value="opinion">ご意見</option>
+                                <option value="impression">ご感想</option>
+                            </select>
+                        </div>
+                        <div class="mb-3 text-left">
+                            <label class="block text-sm font-medium text-gray-700">詳細</label>
+                            <textarea id="feedText" class="mb-3 px-3 py-2 text-gray-700 border rounded-lg w-full h-32 focus:outline-none" placeholder="詳細をこちらに入力してください..." required></textarea>
+                        </div>
+                        <p id="feedThanks" class="hidden text-sm text-green-600">ありがとうございます！送信しました。</p>
+                    </form>
+                </div>
+                <div class="items-center px-4 py-3">
+                    <button id="submitFeed" class="px-4 py-2 bg-blue-500 text-white text-base font-medium rounded-md w-full shadow-sm hover:bg-blue-600">
+                        送信
+                    </button>
+                    <button id="cancelFeed" class="mt-2 px-4 py-2 bg-gray-200 text-gray-800 text-base font-medium rounded-md w-full shadow-sm hover:bg-gray-300">
+                        キャンセル
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    
+    <script>
+        // --- 初期設定 ---
+        const reviewModal = document.getElementById('reviewModal');
+        const submitButton = document.getElementById('submitReview');
+        const cancelButton = document.getElementById('cancelReview');
+        const reviewForm = document.getElementById('reviewForm');
+        const accountModal = document.getElementById('accountModal');
+        const profileIcon = document.getElementById('profileIcon');
+        const saveAccountButton = document.getElementById('saveAccount');
+        const cancelAccountButton = document.getElementById('cancelAccount');
+        const postReviewButton = document.getElementById('postReviewButton');
+        // ふるさと納税モーダルの要素
+        const paymentModal = document.getElementById('paymentModal');
+        const confirmPaymentButton = document.getElementById('confirmPayment');
+        const cancelPaymentButton = document.getElementById('cancelPayment');
+        // トークンモーダルの要素
+        const tokenModal = document.getElementById('tokenModal');
+        const closeTokenModalButton = document.getElementById('closeTokenModal');
+        // 運営からのお知らせモーダル
+        const notificationModal = document.getElementById('notificationModal');
+        const notificationIcon = document.getElementById('notificationIcon');
+        const closeNotificationModalButton = document.getElementById('closeNotificationModal');
+        // ▼▼▼ 追加：地域イベントモーダル ▼▼▼
+        const regionalEventModal = document.getElementById('regionalEventModal');
+        const regionalEventButton = document.getElementById('regionalEventButton');
+        const closeRegionalEventModalButton = document.getElementById('closeRegionalEventModal');
+        // ▲▲▲ 追加完了 ▲▲▲
+        // Q&Aモーダル
+        const qaModal = document.getElementById('qaModal');
+        const qaButton = document.getElementById('qaButton');
+        const closeQaModal = document.getElementById('closeQaModal');
+        const askAppQuestionBtn = document.getElementById('askAppQuestionBtn');
+        const appQaList = document.getElementById('appQaList');
+        const locationQaList = document.getElementById('locationQaList');
+        // 質問投稿モーダル
+        const askQuestionModal = document.getElementById('askQuestionModal');
+        const submitQuestion = document.getElementById('submitQuestion');
+        const cancelQuestion = document.getElementById('cancelQuestion');
+        const questionModalTitle = document.getElementById('questionModalTitle');
+        const questionText = document.getElementById('questionText');
+        const questionReviewId = document.getElementById('questionReviewId');
+        const questionType = document.getElementById('questionType');
+        // フィードバックモーダル
+        const feedModal = document.getElementById('feedModal');
+        const feedButton = document.getElementById('feedButton');
+        const submitFeed = document.getElementById('submitFeed');
+        const cancelFeed = document.getElementById('cancelFeed');
+        const feedThanks = document.getElementById('feedThanks');
+
+
+        // --- ユーザー情報 (ローカルストレージから読み込み) ---
+        let currentUser = JSON.parse(localStorage.getItem('communityMapUser')) || {
+            username: 'コミュニティユーザー',
+            email: 'user@example.com',
+            userType: '地域住民',
+            isPaidUser: false, // 寄付済みステータス
+            donationAmount: 0 // 寄付額
+        };
+
+        // --- 地図の初期化 ---
+        const map = L.map('map').setView([35.5015, 134.2384], 15); // 鳥取駅周辺
+
+        L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+            maxZoom: 19,
+            attribution: '© <a href="http://www.openstreetmap.org/copyright">OpenStreetMap</a>'
+        }).addTo(map);
+
+        // --- マーカー（ピン）のカスタムアイコン作成 ---
+        function createCustomIcon(category, isRestricted = false) {
+            // 閲覧制限がかかっている場合の専用アイコン
+            if (isRestricted) {
+                return L.divIcon({
+                    html: `<div style="background-color: #9CA3AF;" class="h-8 w-8 rounded-full flex items-center justify-center text-white text-lg shadow-md">🔒</div>`, // グレー + 鍵
+                    className: 'dummy',
+                    iconSize: [32, 32],
+                    iconAnchor: [16, 32],
+                    popupAnchor: [0, -32]
+                });
+            }
+
+            // 通常のアイコン
+            let iconHtml;
+            let color;
+            switch (category) {
+                case 'food':    iconHtml = '🍴'; color = '#8B5CF6'; break; // グルメ (紫)
+                case 'heart':   iconHtml = '❤️'; color = '#EC4899'; break; // お気に入り (ピンク)
+                case 'smile':   iconHtml = '😄'; color = '#F59E0B'; break; // 楽しい (オレンジ)
+                case 'culture': iconHtml = '🏛️'; color = '#FBBF24'; break; // 文化 (黄)
+                case 'scenery': iconHtml = '🏞️'; color = '#3B82F6'; break; // 景色 (青)
+                default:        iconHtml = '📍'; color = '#6B7280'; break; // デフォルト (グレー)
+            }
+            return L.divIcon({
+                html: `<div style="background-color: ${color};" class="h-8 w-8 rounded-full flex items-center justify-center text-white text-lg shadow-md">${iconHtml}</div>`,
+                className: 'dummy',
+                iconSize: [32, 32],
+                iconAnchor: [16, 32],
+                popupAnchor: [0, -32]
+            });
+        }
+        
+        // --- 口コミデータの管理 (ローカルストレージから読み込み) ---
+        const initialReviews = [
+            // 既存の5件
+            { 
+                id: 1, lat: 35.5030, lng: 134.2355, 
+                title: 'ここのクロワッサンは絶品！', 
+                text: '朝早く行くのがおすすめ。', 
+                storeInfo: {
+                    name: '美味しいパン屋さん',
+                    address: '鳥取市〇〇町1-1',
+                    phone: '0857-00-0001',
+                    hours: '8:00-17:00',
+                    url: 'https://example.com/pan'
+                },
+                category: 'food', username: 'パン好きA', userType: '地域住民', 
+                reactions: { like: 5, love: 2, smile: 1, wow: 0 }, 
+                comments: [
+                    {id: 1, username: '甘党', text: '私も好きです！', replies: [
+                        {id: 2, username: 'パン好きA', text: 'ですよね！'}
+                    ]}
+                ],
+                questions: [] // Q&A用の配列
+            },
+            { 
+                id: 2, lat: 35.5000, lng: 134.2400, 
+                title: '桜の季節は最高', 
+                text: '散歩に最適。', 
+                storeInfo: {
+                    name: 'お気に入りの公園',
+                    address: '鳥取市〇〇町1-2',
+                    phone: 'N/A',
+                    hours: '24時間営業',
+                    url: ''
+                },
+                category: 'heart', username: 'さくら', userType: '観光客', 
+                reactions: { like: 10, love: 8, smile: 3, wow: 1 }, 
+                comments: [],
+                questions: [
+                    { 
+                        id: 3, 
+                        q_username: '犬好き', 
+                        q_text: '犬の散歩はOKですか？', 
+                        answers: [
+                            { id: 4, a_username: 'さくら', a_text: 'はい、リードを繋げばOKです！' }
+                        ] 
+                    }
+                ]
+            },
+            { 
+                id: 3, lat: 35.4995, lng: 134.2360, 
+                title: '週末はいつもここ', 
+                text: '色々なイベントをやっています。', 
+                storeInfo: {
+                    name: '楽しいイベント広場',
+                    address: '鳥取市〇〇町1-3',
+                    phone: '0857-00-0003',
+                    hours: 'イベントによる',
+                    url: 'https://example.com/event'
+                },
+                category: 'smile', username: 'イベント好き', userType: '地域住民', 
+                reactions: { like: 3, love: 1, smile: 5, wow: 0 }, 
+                comments: [
+                    {id: 5, username: '週末ヒマ人', text: '来週は何をやるのかな？', replies: []}
+                ],
+                questions: []
+            },
+            { 
+                id: 4, lat: 35.5050, lng: 134.2380, 
+                title: '天守閣からの眺め', 
+                text: '歴史を感じます。', 
+                storeInfo: {
+                    name: '歴史あるお城',
+                    address: '鳥取市〇〇町1-4',
+                    phone: '0857-00-0004',
+                    hours: '9:00-17:00',
+                    url: ''
+                },
+                category: 'culture', username: '歴史マニア', userType: '観光客', 
+                reactions: { like: 15, love: 7, smile: 2, wow: 4 }, 
+                comments: [],
+                questions: []
+            },
+            { 
+                id: 5, lat: 35.5015, lng: 134.2420, 
+                title: '夕日が本当に綺麗', 
+                text: 'カメラ必須です。', 
+                storeInfo: { name: '川沿いの絶景スポット', address: '鳥取市〇〇町1-5', phone: 'N/A', hours: '24時間', url: '' }, 
+                category: 'scenery', username: 'カメラ好き', userType: '地域住民', 
+                reactions: { like: 20, love: 12, smile: 5, wow: 3 }, 
+                comments: [],
+                questions: []
+            },
+            // 10件のダミー口コミ
+            { 
+                id: 6, lat: 35.5025, lng: 134.2380, 
+                title: '駅前のカフェ', 
+                text: 'コーヒーが美味しい。Wi-Fiもあります。', 
+                storeInfo: { name: '駅前カフェ', address: '鳥取市東品治町111-1', phone: '0857-00-0006', hours: '7:00-20:00', url: 'https://example.com/cafe' },
+                category: 'food', username: 'ノマドワーカー', userType: '観光客', 
+                reactions: { like: 8, love: 3, smile: 4, wow: 0 }, 
+                comments: [],
+                questions: [
+                    { 
+                        id: 6, 
+                        q_username: 'PCワーカー', 
+                        q_text: 'コンセントはありますか？', 
+                        answers: [] 
+                    }
+                ]
+            },
+            { 
+                id: 7, lat: 35.5010, lng: 134.2395, 
+                title: '隠れ家居酒屋', 
+                text: '地元の魚が新鮮で最高！予約必須です。', 
+                storeInfo: { name: '居酒屋 とっとり', address: '鳥取市栄町201', phone: '0857-00-0007', hours: '17:00-23:00', url: '' },
+                category: 'food', username: '地元民B', userType: '地域住民', 
+                reactions: { like: 12, love: 5, smile: 3, wow: 2 }, 
+                comments: [
+                    {id: 7, username: '酒好き', text: '今度行ってみます', replies: []}
+                ],
+                questions: []
+            },
+            { 
+                id: 8, lat: 35.5040, lng: 134.2340, 
+                title: '可愛い雑貨屋さん', 
+                text: 'お土産探しにぴったり。', 
+                storeInfo: { name: '雑貨店 Koti', address: '鳥取市元町301', phone: '0857-00-0008', hours: '10:00-18:00', url: 'https://example.com/zakka' },
+                category: 'heart', username: '雑貨好き女子', userType: '観光客', 
+                reactions: { like: 7, love: 4, smile: 1, wow: 0 }, 
+                comments: [],
+                questions: []
+            },
+            { 
+                id: 9, lat: 35.5008, lng: 134.2365, 
+                title: '昔ながらの銭湯', 
+                text: 'レトロな雰囲気がたまりません。', 
+                storeInfo: { name: '日の丸温泉', address: '鳥取市永楽温泉町401', phone: '0857-00-0009', hours: '15:00-22:00', url: '' },
+                category: 'culture', username: '銭湯ファン', userType: '地域住民', 
+                reactions: { like: 6, love: 2, smile: 3, wow: 1 }, 
+                comments: [],
+                questions: []
+            },
+            { 
+                id: 10, lat: 35.5033, lng: 134.2410, 
+                title: '駅南公園', 
+                text: 'SLが展示されていて子供が喜びます。', 
+                storeInfo: { name: '駅南中央公園', address: '鳥取市幸町501', phone: 'N/A', hours: '24時間', url: '' },
+                category: 'smile', username: '子連れママ', userType: '地域住民', 
+                reactions: { like: 9, love: 3, smile: 7, wow: 0 }, 
+                comments: [],
+                questions: []
+            },
+            { 
+                id: 11, lat: 35.5012, lng: 134.2330, 
+                title: '美術館', 
+                text: '企画展が面白い。静かで落ち着きます。', 
+                storeInfo: { name: '鳥取県立博物館', address: '鳥取市東町2-124', phone: '0857-26-8042', hours: '9:00-17:00', url: 'https://tottori-pref-museum.jp/' },
+                category: 'culture', username: 'アート好き', userType: '観光客', 
+                reactions: { like: 11, love: 6, smile: 2, wow: 0 }, 
+                comments: [],
+                questions: []
+            },
+            { 
+                id: 12, lat: 35.5055, lng: 134.2390, 
+                title: '夜景がきれいな橋', 
+                text: 'ライトアップされていてデートにおすすめ。', 
+                storeInfo: { name: '鳥取大橋', address: '鳥取市今町2丁目', phone: 'N/A', hours: '24時間', url: '' },
+                category: 'scenery', username: 'カップル', userType: '観光客', 
+                reactions: { like: 4, love: 1, smile: 0, wow: 1 }, 
+                comments: [],
+                questions: []
+            },
+            { 
+                id: 13, lat: 35.4990, lng: 134.2385, 
+                title: '商店街の八百屋', 
+                text: '野菜が新鮮で安い！おばちゃんが優しい。', 
+                storeInfo: { name: '〇〇青果店', address: '鳥取市栄町305', phone: '0857-00-0013', hours: '9:00-18:00', url: '' },
+                category: 'heart', username: '主婦C', userType: '地域住民', 
+                reactions: { like: 15, love: 7, smile: 10, wow: 0 }, 
+                comments: [
+                    {id: 8, username: '料理好き', text: 'ここのトマト美味しいよね', replies: []}
+                ],
+                questions: []
+            },
+            { 
+                id: 14, lat: 35.5028, lng: 134.2315, 
+                title: '市役所の展望台', 
+                text: '無料で街を一望できます。穴場スポット。', 
+                storeInfo: { name: '鳥取市役所 本庁舎', address: '鳥取市幸町71', phone: '0857-22-8111', hours: '8:30-17:15 (平日)', url: 'https://www.city.tottori.lg.jp/' },
+                category: 'scenery', username: '節約トラベラー', userType: '観光客', 
+                reactions: { like: 10, love: 4, smile: 3, wow: 2 }, 
+                comments: [],
+                questions: []
+            },
+            { 
+                id: 15, lat: 35.5000, lng: 134.2340, 
+                title: '行列のできるラーメン屋', 
+                text: '濃厚な牛骨ラーメンがクセになる。', 
+                storeInfo: { name: 'ラーメン極', address: '鳥取市元町123', phone: '0857-00-0015', hours: '11:00-14:00, 18:00-21:00', url: '' },
+                category: 'food', username: 'ラーメンマニア', userType: '地域住民', 
+                reactions: { like: 25, love: 15, smile: 5, wow: 8 }, 
+                comments: [],
+                questions: []
+            }
+        ];
+
+        let reviews = JSON.parse(localStorage.getItem('communityMapReviews')) || initialReviews;
+
+        // --- アプリのQ&Aデータ ---
+        let initialAppQuestions = [
+            {
+                id: 1001,
+                q_username: '初心者',
+                q_text: '口コミはどうやって投稿するんですか？',
+                answers: [
+                    { id: 1002, a_username: '運営', a_text: '地図上をクリックして場所を選んだ後、画面下の「投稿」ボタンを押すと投稿できますよ。' }
+                ]
+            },
+            {
+                id: 1003,
+                q_username: '観光客A',
+                q_text: '鍵マークがついてるピンは何ですか？',
+                answers: [
+                    { id: 1004, a_username: '運営', a_text: '「地域住民」の方の限定口コミです。「ふるさと納税」でデジタル住民票を取得すると閲覧できるようになります。' }
+                ]
+            }
+        ];
+        let appQuestions = JSON.parse(localStorage.getItem('communityMapAppQuestions')) || initialAppQuestions;
+        
+        let reviewIdCounter = reviews.length > 0 ? Math.max(...reviews.map(r => r.id)) : 0;
+        
+        // コメントと返信、Q&AのIDを管理 (初期データで最大のID+1を開始値にする)
+        let maxId = 0;
+        reviews.forEach(r => {
+            if (r.id > maxId) maxId = r.id;
+            if (r.comments) r.comments.forEach(c => {
+                if (c.id > maxId) maxId = c.id;
+                if (c.replies) c.replies.forEach(rp => {
+                    if (rp.id > maxId) maxId = rp.id;
+                });
+            });
+            if (r.questions) r.questions.forEach(q => {
+                if (q.id > maxId) maxId = q.id;
+                if (q.answers) q.answers.forEach(a => {
+                    if (a.id > maxId) maxId = a.id;
+                });
+            });
+        });
+        appQuestions.forEach(q => {
+            if (q.id > maxId) maxId = q.id;
+            if (q.answers) q.answers.forEach(a => {
+                if (a.id > maxId) maxId = a.id;
+            });
+        });
+
+        let globalIdCounter = maxId;
+
+        function getNextId() {
+            globalIdCounter++;
+            return globalIdCounter;
+        }
+
+        let markers = [];
+        let newReviewLocation = null;
+        let tempMarker = null;
+
+        // --- データ保存用の関数 ---
+        function saveUserData() {
+            localStorage.setItem('communityMapUser', JSON.stringify(currentUser));
+        }
+        function saveReviews() {
+            localStorage.setItem('communityMapReviews', JSON.stringify(reviews));
+        }
+        function saveAppQuestions() {
+            localStorage.setItem('communityMapAppQuestions', JSON.stringify(appQuestions));
+        }
+
+
+        // --- Q&A項目を生成するHTML ---
+        function createQaItemHtml(q, reviewId = null) {
+            const answersHtml = q.answers.map(a => `
+                <div class="reply-comment text-xs bg-gray-50 p-2 rounded-lg mt-2">
+                    <p class="font-semibold">${a.a_username} (回答)</p>
+                    <p>${a.a_text}</p>
+                </div>
+            `).join('');
+
+            // 場所のQ&Aの場合、場所の名前を表示
+            let locationName = '';
+            if (reviewId && reviewId !== 'app') {
+                const review = reviews.find(r => r.id === reviewId);
+                locationName = review.storeInfo.name || review.title || '特定の場所';
+                locationName = `<p class="text-xs text-blue-500 mb-1">📍 ${locationName} についてのQ&A</p>`;
+            }
+
+            return `
+                <div class="qa-item border border-gray-200 rounded-lg p-3" data-qa-id="${q.id}" data-review-id="${reviewId || 'app'}">
+                    ${locationName}
+                    <div class="font-semibold text-sm">Q. ${q.q_text}</div>
+                    <p class="text-xs text-gray-500 mt-1">質問者: ${q.q_username}</p>
+                    ${answersHtml}
+                    <!-- 回答フォーム挿入用コンテナ -->
+                    <div class="answer-form-container mt-2"></div>
+                    <button class="answer-btn text-blue-500 text-xs mt-1">
+                        回答する
+                    </button>
+                </div>
+            `;
+        }
+
+        // --- Q&Aモーダルをレンダリングする関数 ---
+        function renderQaModal() {
+            // アプリQ&Aリストを生成
+            appQaList.innerHTML = appQuestions.map(q => createQaItemHtml(q, 'app')).join('');
+
+            // 場所Q&Aリストを生成
+            let allLocationQuestions = [];
+            reviews.forEach(r => {
+                if (r.questions && r.questions.length > 0) {
+                    r.questions.forEach(q => {
+                        allLocationQuestions.push(createQaItemHtml(q, r.id));
+                    });
+                }
+            });
+            if (allLocationQuestions.length > 0) {
+                locationQaList.innerHTML = allLocationQuestions.join('');
+            } else {
+                locationQaList.innerHTML = '<p class="text-sm text-gray-500 text-center">まだ場所に関するQ&Aはありません。</p>';
+            }
+        }
+
+
+        // --- ポップアップのHTMLを生成する関数 ---
+        function createPopupContent(review) {
+            
+            // コメントと返信のHTMLを再帰的に生成
+            function generateCommentsHtml(comments) {
+                if (!comments || comments.length === 0) return '';
+                return comments.map(comment => {
+                    const repliesHtml = (comment.replies && comment.replies.length > 0) ? 
+                        comment.replies.map(reply => `
+                            <div class="reply-comment text-xs bg-gray-50 p-2 rounded-lg mt-2">
+                                <p class="font-semibold">${reply.username}</p>
+                                <p>${reply.text}</p>
+                            </div>
+                        `).join('') : '';
+                    return `
+                        <div class="comment-item text-xs bg-gray-100 p-2 rounded-lg mt-1" id="comment-${comment.id}">
+                            <p class="font-semibold">${comment.username}</p>
+                            <p>${comment.text}</p>
+                            ${repliesHtml}
+                            <button class="reply-btn text-blue-500 text-xs mt-1" data-comment-id="${comment.id}" data-review-id="${review.id}">
+                                返信する
+                            </button>
+                            <div class="reply-form-container" id="reply-form-container-${comment.id}"></div>
+                        </div>
+                    `;
+                }).join('');
+            }
+            const commentsHtml = generateCommentsHtml(review.comments);
+
+
+            // 店舗情報HTML
+            let storeInfoHtml = '';
+            if (review.storeInfo && Object.values(review.storeInfo).some(val => val !== '')) {
+                let detailsContent = '';
+                if (review.storeInfo.address) detailsContent += `<p><strong class="w-16 inline-block">住所:</strong> ${review.storeInfo.address}</p>`;
+                if (review.storeInfo.hours) detailsContent += `<p><strong class="w-16 inline-block">営業時間:</strong> ${review.storeInfo.hours}</p>`;
+                if (review.storeInfo.phone) detailsContent += `<p><strong class="w-16 inline-block">電話:</strong> ${review.storeInfo.phone}</p>`;
+                if (review.storeInfo.url) {
+                    const url = review.storeInfo.url.startsWith('http') ? review.storeInfo.url : `https://${review.storeInfo.url}`;
+                    detailsContent += `<p><strong class="w-16 inline-block">Web:</strong> <a href="${url}" target="_blank" class="text-blue-500 hover:underline">サイトを見る</a></p>`;
+                }
+
+                if (detailsContent) {
+                    storeInfoHtml = `
+                        <details class="store-details">
+                            <summary>基本情報を確認する</summary>
+                            <div class="store-details-content text-sm space-y-1">
+                                ${detailsContent}
+                            </div>
+                        </details>
+                    `;
+                }
+            }
+            
+            // タイトルHTML
+            let titleHtml = '';
+            if (review.storeInfo && review.storeInfo.name) {
+                titleHtml = `<h3 class="font-bold text-lg text-blue-600">${review.storeInfo.name}</h3>`;
+                titleHtml += `<h4 class="font-semibold text-md mt-2">${review.title}</h4>`;
+            } else {
+                titleHtml = `<h3 class="font-bold text-lg">${review.title}</h3>`;
+            }
+
+            return `
+                <div class="space-y-2" id="popup-content-${review.id}">
+                    ${titleHtml} <!-- 店舗名と口コミタイトル -->
+                    <p>${review.text}</p> <!-- 口コミ本文 -->
+                    ${storeInfoHtml} <!-- 店舗情報の<details>セクション -->
+
+                    <hr class="my-2">
+                    <div class="flex items-center space-x-2">
+                        <div class="w-8 h-8 bg-gray-200 rounded-full flex items-center justify-center"><svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5 text-gray-500" viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M10 9a3 3 0 100-6 3 3 0 000 6zm-7 9a7 7 0 1114 0H3z" clip-rule="evenodd" /></svg></div>
+                        <div>
+                            <p class="font-semibold text-sm">${review.username}</p>
+                            <span class="text-xs px-2 py-1 rounded-full ${review.userType === '地域住民' ? 'bg-green-100 text-green-800' : 'bg-blue-100 text-blue-800'}">${review.userType}</span>
+                        </div>
+                    </div>
+                    
+                    <hr class="my-2">
+                    <!-- リアクションボタン -->
+                    <div class="flex items-center space-x-4">
+                        <button class="reaction-btn" data-review-id="${review.id}" data-reaction="like">👍 <span class="reaction-count">${review.reactions.like}</span></button>
+                        <button class="reaction-btn" data-review-id="${review.id}" data-reaction="love">❤️ <span class="reaction-count">${review.reactions.love}</span></button>
+                        <button class="reaction-btn" data-review-id="${review.id}" data-reaction="smile">😄 <span class="reaction-count">${review.reactions.smile}</span></button>
+                        <button class="reaction-btn" data-review-id="${review.id}" data-reaction="wow">😲 <span class="reaction-count">${review.reactions.wow}</span></button>
+                    </div>
+
+                    <button class="ask-location-question-btn text-sm w-full mt-3 px-3 py-1 bg-gray-100 text-gray-700 rounded hover:bg-gray-200" data-review-id="${review.id}">
+                        この場所について質問する
+                    </button>
+
+                    <div class="comment-section">${commentsHtml}</div>
+                    <div class="flex space-x-2 mt-2">
+                        <input type="text" class="comment-input border rounded px-2 py-1 text-xs w-full" placeholder="コメントを追加...">
+                        <button class="comment-submit-btn px-3 py-1 bg-blue-500 text-white rounded text-xs" data-review-id="${review.id}">送信</button>
+                    </div>
+                </div>
+            `;
+        } // createPopupContent 関数の閉じ括弧
+
+
+        // --- マーカーを地図に表示する関数 ---
+        function renderMarkers() {
+            markers.forEach(marker => map.removeLayer(marker));
+            markers = [];
+
+            reviews.forEach(review => {
+                const isRestricted = (
+                    currentUser.userType === '観光客' && 
+                    review.userType === '地域住民' && 
+                    !currentUser.isPaidUser
+                );
+                
+                const marker = L.marker([review.lat, review.lng], { 
+                    icon: createCustomIcon(review.category, isRestricted),
+                    reviewId: review.id 
+                }).addTo(map);
+
+                if (isRestricted) {
+                    marker.on('click', () => {
+                        paymentModal.classList.remove('hidden');
+                    });
+                } else {
+                    marker.bindPopup(() => createPopupContent(review));
+                }
+                
+                markers.push(marker);
+            });
+        }
+
+        // --- 口コミ投稿モーダルを閉じて一時マーカーを消す関数 ---
+        function closeReviewModalAndCleanup() {
+            reviewModal.classList.add('hidden');
+            if (tempMarker) {
+                map.removeLayer(tempMarker);
+                tempMarker = null;
+            }
+            newReviewLocation = null;
+        }
+        
+        // --- イベントリスナー ---
+        
+        // アカウントモーダル関連
+        profileIcon.addEventListener('click', () => {
+            document.getElementById('accountUsername').value = currentUser.username;
+            document.getElementById('accountEmail').value = currentUser.email;
+            document.querySelector(`input[name="accountUserType"][value="${currentUser.userType}"]`).checked = true;
+
+            const tokenDisplay = document.getElementById('tokenDisplaySection');
+            if (currentUser.isPaidUser) {
+                tokenDisplay.classList.remove('hidden');
+            } else {
+                tokenDisplay.classList.add('hidden');
+            }
+            accountModal.classList.remove('hidden');
+        });
+
+        saveAccountButton.addEventListener('click', () => {
+            const newUsername = document.getElementById('accountUsername').value;
+            const newEmail = document.getElementById('accountEmail').value;
+            const newUserType = document.querySelector('input[name="accountUserType"]:checked').value;
+
+            if (newUsername && newEmail) {
+                currentUser.username = newUsername;
+                currentUser.email = newEmail;
+                currentUser.userType = newUserType;
+                saveUserData();
+                accountModal.classList.add('hidden');
+                renderMarkers(); 
+            } else {
+                console.warn('ユーザー名とメールアドレスを入力してください。');
+            }
+        });
+
+        cancelAccountButton.addEventListener('click', () => accountModal.classList.add('hidden'));
+
+        // ふるさと納税モーダル関連
+        confirmPaymentButton.addEventListener('click', () => {
+            const selectedAmount = document.querySelector('input[name="paymentOption"]:checked').value;
+            currentUser.isPaidUser = true; 
+            currentUser.donationAmount = parseInt(selectedAmount) || 0;
+            saveUserData(); 
+            paymentModal.classList.add('hidden');
+            tokenModal.classList.remove('hidden');
+        });
+
+        cancelPaymentButton.addEventListener('click', () => paymentModal.classList.add('hidden'));
+
+        // トークン発行モーダル関連
+        closeTokenModalButton.addEventListener('click', () => {
+            tokenModal.classList.add('hidden');
+            renderMarkers(); 
+        });
+
+        // 運営からのお知らせモーダル関連 (ヘッダーのベル)
+        notificationIcon.addEventListener('click', () => {
+            notificationModal.classList.remove('hidden');
+        });
+        closeNotificationModalButton.addEventListener('click', () => {
+            notificationModal.classList.add('hidden');
+        });
+
+        // ▼▼▼ 追加：地域イベントモーダル関連 (フッターのメガホン) ▼▼▼
+        regionalEventButton.addEventListener('click', () => {
+            regionalEventModal.classList.remove('hidden');
+        });
+        closeRegionalEventModalButton.addEventListener('click', () => {
+            regionalEventModal.classList.add('hidden');
+        });
+        // ▲▲▲ 追加完了 ▲▲▲
+
+        // --- Q&Aモーダル関連 ---
+        qaButton.addEventListener('click', () => {
+            renderQaModal();
+            qaModal.classList.remove('hidden');
+        });
+        closeQaModal.addEventListener('click', () => {
+            qaModal.classList.add('hidden');
+        });
+        askAppQuestionBtn.addEventListener('click', () => {
+            questionModalTitle.textContent = 'アプリの使い方について';
+            questionReviewId.value = 'app'; // アプリ用の質問
+            questionType.value = 'app';
+            questionText.value = '';
+            qaModal.classList.add('hidden'); // メインのQ&Aモーダルは閉じる
+            askQuestionModal.classList.remove('hidden');
+        });
+        
+        // Q&Aタブ切り替え
+        qaModal.addEventListener('click', (e) => {
+            if (e.target.classList.contains('qa-tab')) {
+                qaModal.querySelectorAll('.qa-tab').forEach(tab => tab.classList.remove('active'));
+                qaModal.querySelectorAll('.qa-content').forEach(content => content.classList.remove('active'));
+
+                e.target.classList.add('active');
+                const tabId = e.target.dataset.tab;
+                document.getElementById(`${tabId}-content`).classList.add('active');
+            }
+        });
+
+
+        // --- 質問投稿モーダル関連 ---
+        cancelQuestion.addEventListener('click', () => {
+            askQuestionModal.classList.add('hidden');
+            // Q&Aモーダルに戻る
+            renderQaModal();
+            qaModal.classList.remove('hidden');
+        });
+
+        submitQuestion.addEventListener('click', () => {
+            const qText = questionText.value;
+            if (!qText) {
+                console.warn('質問内容を入力してください。');
+                return;
+            }
+
+            const qId = getNextId();
+            const newQuestion = {
+                id: qId,
+                q_username: currentUser.username,
+                q_text: qText,
+                answers: []
+            };
+
+            const qType = questionType.value;
+            const rId = questionReviewId.value;
+
+            if (qType === 'app') {
+                // アプリのQ&A
+                appQuestions.push(newQuestion);
+                saveAppQuestions();
+            } else if (qType === 'location') {
+                // 場所のQ&A
+                const review = reviews.find(r => r.id === parseInt(rId));
+                if (review) {
+                    if (!review.questions) review.questions = [];
+                    review.questions.push(newQuestion);
+                    saveReviews();
+                }
+            }
+
+            askQuestionModal.classList.add('hidden');
+            // Q&Aモーダルに戻って再描画
+            renderQaModal();
+            qaModal.classList.remove('hidden');
+        });
+
+        // --- フィードバックモーダル関連 ---
+        feedButton.addEventListener('click', () => {
+            document.getElementById('feedForm').reset();
+            feedThanks.classList.add('hidden');
+            feedModal.classList.remove('hidden');
+        });
+
+        cancelFeed.addEventListener('click', () => {
+            feedModal.classList.add('hidden');
+        });
+
+        submitFeed.addEventListener('click', () => {
+            const category = document.getElementById('feedCategory').value;
+            const text = document.getElementById('feedText').value;
+
+            if (!text) {
+                console.warn('詳細を入力してください。');
+                // アラートの代わりにテキストを表示
+                feedThanks.textContent = '詳細を入力してください。';
+                feedThanks.classList.remove('hidden', 'text-green-600');
+                feedThanks.classList.add('text-red-600');
+                return;
+            }
+
+            // ダミーの送信処理
+            console.log('--- フィードバック送信 ---');
+            console.log('カテゴリ:', category);
+            console.log('詳細:', text);
+
+            feedThanks.textContent = 'ありがとうございます！送信しました。';
+            feedThanks.classList.remove('hidden', 'text-red-600');
+            feedThanks.classList.add('text-green-600');
+
+            setTimeout(() => {
+                feedModal.classList.add('hidden');
+            }, 2000); // 2秒後にモーダルを閉じる
+        });
+
+
+        // --- 地図クリック時の処理 ---
+        map.on('click', function(e) {
+            // ポップアップが開いている時は、地図クリックで一時マーカーを立てない
+            if (map.getPane('popupPane').innerHTML.length > 0) {
+                return;
+            }
+            
+            if (tempMarker) {
+                map.removeLayer(tempMarker);
+            }
+            newReviewLocation = e.latlng;
+            tempMarker = L.marker(newReviewLocation, {
+                icon: L.divIcon({
+                    html: `<div class="h-8 w-8 rounded-full flex items-center justify-center bg-blue-500 text-white text-lg shadow-md animate-pulse">+</div>`,
+                    className: 'dummy',
+                    iconSize: [32, 32],
+                    iconAnchor: [16, 32],
+                })
+            }).addTo(map);
+            tempMarker.bindPopup("ここに投稿しますか？<br>下の<b>投稿</b>ボタンを押してください。").openPopup();
+            infoControl.update('<h4>場所を選択済み</h4>下の投稿ボタンから<br>口コミを作成できます。');
+        });
+        
+        // --- 投稿ボタンクリック時の処理 ---
+        postReviewButton.addEventListener('click', () => {
+            if (newReviewLocation) {
+                document.getElementById('formLat').value = newReviewLocation.lat;
+                document.getElementById('formLng').value = newReviewLocation.lng;
+                reviewForm.reset();
+                document.getElementById('reviewUsernameDisplay').textContent = currentUser.username;
+                reviewModal.classList.remove('hidden');
+            } else {
+                infoControl.update('<h4>場所を選択してください</h4>投稿したい場所を<br>地図上でクリックしてください。');
+            }
+        });
+
+        // --- フォームの投稿・キャンセル処理 ---
+        submitButton.addEventListener('click', () => {
+            const lat = document.getElementById('formLat').value;
+            const lng = document.getElementById('formLng').value;
+            const title = document.getElementById('reviewTitle').value;
+            const text = document.getElementById('reviewText').value;
+            const category = document.getElementById('reviewCategory').value;
+
+            const storeInfo = {
+                name: document.getElementById('storeName').value || '',
+                address: document.getElementById('storeAddress').value || '',
+                hours: document.getElementById('storeHours').value || '',
+                phone: document.getElementById('storePhone').value || '',
+                url: document.getElementById('storeUrl').value || ''
+            };
+
+            if (title && text) {
+                reviews.push({ 
+                    id: getNextId(), 
+                    lat, lng, title, text, storeInfo, category, 
+                    username: currentUser.username,
+                    userType: currentUser.userType, 
+                    reactions: {like: 0, love: 0, smile: 0, wow: 0}, 
+                    comments: [],
+                    questions: []
+                });
+                saveReviews(); 
+                renderMarkers();
+                closeReviewModalAndCleanup();
+                infoControl.update('<h4>使い方</h4>地図上で場所を選んでから<br>下の投稿ボタンを押してください。');
+            } else {
+                console.warn('タイトルと口コミを入力してください。');
+            }
+        });
+
+        cancelButton.addEventListener('click', closeReviewModalAndCleanup);
+
+        // --- ポップアップ内のイベントを処理（イベント委譲） ---
+        document.getElementById('map').addEventListener('click', function(event) {
+            
+            // リアクションボタン
+            if (event.target.closest('.reaction-btn')) {
+                const button = event.target.closest('.reaction-btn');
+                const reviewId = parseInt(button.dataset.reviewId);
+                const reactionType = button.dataset.reaction;
+                const review = reviews.find(r => r.id === reviewId);
+                if (review) {
+                    if (!review.reactions) review.reactions = {like: 0, love: 0, smile: 0, wow: 0};
+                    if (review.reactions[reactionType] === undefined) review.reactions[reactionType] = 0;
+                    
+                    review.reactions[reactionType]++;
+                    button.querySelector('.reaction-count').textContent = review.reactions[reactionType];
+                    saveReviews();
+                }
+            }
+            
+            // コメント送信
+            if (event.target.closest('.comment-submit-btn')) {
+                const button = event.target.closest('.comment-submit-btn');
+                const reviewId = parseInt(button.dataset.reviewId);
+                const container = button.closest(`#popup-content-${reviewId}`);
+                const input = container.querySelector('.comment-input');
+                if (input.value) {
+                    const review = reviews.find(r => r.id === reviewId);
+                    if (review) {
+                        if (!review.comments) review.comments = [];
+                        review.comments.push({ 
+                            id: getNextId(), 
+                            username: currentUser.username, 
+                            text: input.value,
+                            replies: []
+                        });
+                        saveReviews(); 
+                        const marker = markers.find(m => m.options.reviewId === reviewId);
+                        if (marker && marker.isPopupOpen()) {
+                           marker.setPopupContent(createPopupContent(review));
+                        }
+                        input.value = '';
+                    }
+                }
+            }
+
+            // 返信ボタン
+            if (event.target.closest('.reply-btn')) {
+                const button = event.target.closest('.reply-btn');
+                const commentId = parseInt(button.dataset.commentId);
+                const reviewId = parseInt(button.dataset.reviewId);
+                const container = document.getElementById(`reply-form-container-${commentId}`);
+                
+                // 他の返信フォームを閉じる
+                document.querySelectorAll('.reply-form').forEach(form => form.remove());
+
+                if (container) {
+                    const replyFormHtml = `
+                        <div class="reply-form flex space-x-2 mt-2">
+                            <input type="text" class="reply-input border rounded px-2 py-1 text-xs w-full" placeholder="返信...">
+                            <button class="reply-submit-btn px-3 py-1 bg-blue-400 text-white rounded text-xs" data-review-id="${reviewId}" data-comment-id="${commentId}">送信</button>
+                        </div>
+                    `;
+                    container.innerHTML = replyFormHtml;
+                    container.querySelector('.reply-input').focus();
+                }
+            }
+
+            // 返信送信
+            if (event.target.closest('.reply-submit-btn')) {
+                const button = event.target.closest('.reply-submit-btn');
+                const reviewId = parseInt(button.dataset.reviewId);
+                const commentId = parseInt(button.dataset.commentId);
+                const input = button.parentElement.querySelector('.reply-input');
+
+                if (input.value) {
+                    const review = reviews.find(r => r.id === reviewId);
+                    if (review && review.comments) {
+                        const comment = review.comments.find(c => c.id === commentId);
+                        if (comment) {
+                            if (!comment.replies) comment.replies = [];
+                            comment.replies.push({
+                                id: getNextId(),
+                                username: currentUser.username,
+                                text: input.value
+                            });
+                            saveReviews();
+                            const marker = markers.find(m => m.options.reviewId === reviewId);
+                            if (marker && marker.isPopupOpen()) {
+                                marker.setPopupContent(createPopupContent(review));
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 「この場所について質問する」ボタン
+            if (event.target.closest('.ask-location-question-btn')) {
+                const button = event.target.closest('.ask-location-question-btn');
+                const reviewId = parseInt(button.dataset.reviewId);
+                const review = reviews.find(r => r.id === reviewId);
+                
+                if (review) {
+                    const locationName = review.storeInfo.name || review.title;
+                    questionModalTitle.textContent = `「${locationName}」について`;
+                    questionReviewId.value = reviewId;
+                    questionType.value = 'location';
+                    questionText.value = '';
+
+                    // 開いているポップアップを閉じる
+                    map.closePopup();
+                    askQuestionModal.classList.remove('hidden');
+                }
+            }
+        });
+
+
+        // --- Q&Aモーダル内のイベント処理（回答） ---
+        qaModal.addEventListener('click', function(event) {
+            
+            // 「回答する」ボタン
+            if (event.target.closest('.answer-btn')) {
+                const button = event.target.closest('.answer-btn');
+                const qaItem = button.closest('.qa-item');
+                const qaId = parseInt(qaItem.dataset.qaId);
+                const reviewId = qaItem.dataset.reviewId;
+                const container = qaItem.querySelector('.answer-form-container');
+
+                // 他の回答フォームを閉じる
+                document.querySelectorAll('.answer-form-container').forEach(c => c.innerHTML = '');
+
+                const answerFormHtml = `
+                    <div class="answer-form flex space-x-2 mt-2">
+                        <input type="text" class="answer-input border rounded px-2 py-1 text-xs w-full" placeholder="回答を入力...">
+                        <button class="answer-submit-btn px-3 py-1 bg-green-500 text-white rounded text-xs" data-qa-id="${qaId}" data-review-id="${reviewId}">送信</button>
+                    </div>
+                `;
+                container.innerHTML = answerFormHtml;
+                container.querySelector('.answer-input').focus();
+            }
+
+            // 「回答を送信」ボタン
+            if (event.target.closest('.answer-submit-btn')) {
+                const button = event.target.closest('.answer-submit-btn');
+                const qaId = parseInt(button.dataset.qaId);
+                const reviewId = button.dataset.reviewId;
+                const input = button.parentElement.querySelector('.answer-input');
+
+                if (input.value) {
+                    const newAnswer = {
+                        id: getNextId(),
+                        a_username: currentUser.username,
+                        a_text: input.value
+                    };
+
+                    if (reviewId === 'app') {
+                        // アプリのQ&A
+                        const question = appQuestions.find(q => q.id === qaId);
+                        if (question) {
+                            if (!question.answers) question.answers = [];
+                            question.answers.push(newAnswer);
+                            saveAppQuestions();
+                        }
+                    } else {
+                        // 場所のQ&A
+                        const review = reviews.find(r => r.id === parseInt(reviewId));
+                        if (review && review.questions) {
+                            const question = review.questions.find(q => q.id === qaId);
+                            if (question) {
+                                if (!question.answers) question.answers = [];
+                                question.answers.push(newAnswer);
+                                saveReviews();
+                            }
+                        }
+                    }
+                    // Q&Aモーダルを再描画
+                    renderQaModal();
+                }
+            }
+        });
+        
+        // --- 初期表示 ---
+        renderMarkers(); // 保存されたデータ（または初期データ）でマーカーを描画
+
+        // 使い方案内
+        const infoControl = L.control();
+        infoControl.onAdd = function (map) {
+            this._div = L.DomUtil.create('div', 'info p-2 bg-white bg-opacity-80 shadow rounded-lg');
+            this.update();
+            return this._div;
+        };
+        infoControl.update = function (props) {
+            this._div.innerHTML = props ? props : '<h4>使い方</h4>地図上で場所を選んでから<br>下の投稿ボタンを押してください。';
+        };
+        infoControl.addTo(map);
+
+    </script>
+</body>
+</html>
+
+
+
+
